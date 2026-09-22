@@ -1,0 +1,1173 @@
+PROJECT REQUIREMENTS DOCUMENT (PRD)
+============================================================
+PROJECT: ABC Local AI Assistant
+VERSION: 1.0.0
+STATUS: READY FOR IMPLEMENTATION
+TARGET: OpenCode / AI Coding Agent
+STACK: Laravel 13 + MySQL + Ollama + Qwen2.5:1.5b
+============================================================
+
+1. PROJECT OVERVIEW
+============================================================
+
+Build a local AI chatbot application for "Toko ABC".
+
+The application uses:
+- Laravel 13 as the backend/application framework.
+- MySQL as the relational database.
+- Ollama as the local LLM runtime.
+- Qwen2.5:1.5b as the local language model.
+- Blade + vanilla JavaScript for the initial chat UI.
+
+IMPORTANT ARCHITECTURE DECISION:
+This version MUST NOT use:
+- Vector database
+- Embeddings
+- Semantic search
+- Pinecone
+- Qdrant
+- Chroma
+- pgvector
+- Elasticsearch
+- External AI API
+- OpenAI API
+- Gemini API
+
+Knowledge retrieval for this version uses normal MySQL keyword/full-text-like search implemented through Laravel Eloquent/query builder.
+
+The architecture MUST keep KnowledgeSearchService separate from OllamaService so that vector/semantic search can be added later without redesigning the chat controller.
+
+------------------------------------------------------------
+PRIMARY GOAL
+------------------------------------------------------------
+
+Create a local AI assistant that can answer questions about:
+1. Products
+2. Articles
+3. Product prices
+4. Product stock
+5. Product categories/descriptions
+6. General information contained in Articles
+
+The AI MUST use database knowledge supplied by Laravel.
+
+The AI MUST NOT invent product information when the information is unavailable.
+
+------------------------------------------------------------
+CORE FLOW
+------------------------------------------------------------
+
+User
+  |
+  v
+Chat UI
+  |
+  v
+POST /api/chat
+  |
+  v
+ChatController
+  |
+  +--> KnowledgeSearchService
+  |       |
+  |       +--> Products
+  |       |
+  |       +--> Articles
+  |       |
+  |       +--> Build Context
+  |
+  +--> OllamaService
+          |
+          v
+      Ollama
+          |
+          v
+    qwen2.5:1.5b
+          |
+          v
+     AI response
+          |
+          v
+    Chat History
+          |
+          v
+        User
+
+
+2. PRODUCT REQUIREMENTS
+============================================================
+
+2.1 Product Management
+
+The system must have a Product entity.
+
+Required fields:
+- id
+- name
+- slug
+- description
+- price
+- stock
+- category
+- is_active
+- created_at
+- updated_at
+
+Product requirements:
+- Product name is required.
+- Product slug is unique.
+- Product description can be nullable.
+- Product price is decimal.
+- Product stock is an unsigned integer.
+- Product category can be nullable.
+- Product can be active/inactive.
+- Only active products are returned by KnowledgeSearchService.
+
+------------------------------------------------------------
+2.2 Article Management
+------------------------------------------------------------
+
+The system must have an Article entity.
+
+Required fields:
+- id
+- title
+- slug
+- content
+- is_published
+- created_at
+- updated_at
+
+Article requirements:
+- Title is required.
+- Slug is unique.
+- Content is required.
+- Article can be published/unpublished.
+- Only published articles are returned by KnowledgeSearchService.
+
+------------------------------------------------------------
+2.3 AI Chat
+------------------------------------------------------------
+
+The system must provide a chat interface.
+
+User can:
+- Type a question.
+- Submit the question.
+- Receive AI response.
+- Continue conversation using the same session_id.
+- Refresh the page without losing the session identifier stored in browser localStorage.
+
+The initial UI can use:
+- Blade
+- HTML
+- CSS
+- Vanilla JavaScript
+- Fetch API
+
+Do not introduce React/Vue/Inertia unless explicitly requested later.
+
+------------------------------------------------------------
+2.4 Chat History
+------------------------------------------------------------
+
+Every successful AI response must be saved.
+
+Required fields:
+- id
+- session_id
+- user_message
+- assistant_message
+- context
+- model
+- response_time_ms
+- created_at
+- updated_at
+
+Chat history is used for:
+- Debugging
+- Auditing
+- Future conversation-memory implementation
+- Measuring response time
+
+For MVP, previous chat messages do NOT need to be sent to Qwen as conversation memory.
+
+The session_id is only used to group conversations.
+
+------------------------------------------------------------
+2.5 Knowledge Search
+------------------------------------------------------------
+
+KnowledgeSearchService is responsible for finding relevant knowledge before calling Ollama.
+
+Input:
+- User question
+
+Output:
+- Matching products
+- Matching articles
+- Generated context string
+
+Search sources:
+- products
+- articles
+
+Product search fields:
+- name
+- description
+- category
+
+Article search fields:
+- title
+- content
+
+Only active products:
+WHERE is_active = true
+
+Only published articles:
+WHERE is_published = true
+
+Limit:
+- Maximum 8 products
+- Maximum 5 articles
+
+The service should:
+1. Normalize question.
+2. Remove punctuation.
+3. Split question into words.
+4. Remove common Indonesian stop words.
+5. Ignore very short words.
+6. Search database using LIKE conditions.
+7. Return relevant records.
+8. Build a deterministic context string.
+
+Example question:
+"Apakah ada laptop ASUS di bawah 10 juta?"
+
+Possible context:
+=== PRODUCTS ===
+
+Product: ASUS Vivobook 15
+Category: Laptop
+Price: Rp8.500.000
+Stock: 10
+Description: Laptop untuk pekerjaan kantor, kuliah, multimedia, dan kebutuhan sehari-hari.
+
+------------------------------------------------------------
+IMPORTANT SEARCH RULE
+------------------------------------------------------------
+
+Do NOT send the complete database to Ollama.
+
+Only relevant records returned by KnowledgeSearchService may be inserted into the prompt.
+
+------------------------------------------------------------
+2.6 Ollama Integration
+------------------------------------------------------------
+
+Ollama runs locally.
+
+Default URL:
+http://127.0.0.1:11434
+
+Default model:
+qwen2.5:1.5b
+
+OllamaService responsibilities:
+- Send system prompt to Ollama.
+- Send user question to Ollama.
+- Use Ollama /api/chat.
+- Set stream=false for MVP.
+- Handle timeout.
+- Retry failed requests.
+- Validate Ollama response.
+- Return only assistant text to controller.
+- Expose health-check capability if useful.
+
+OllamaService MUST NOT contain database search logic.
+
+------------------------------------------------------------
+2.7 Prompt Rules
+------------------------------------------------------------
+
+The system prompt must clearly instruct Qwen:
+
+"You are an AI Assistant for Toko ABC."
+
+Rules:
+1. Use only information provided in CONTEXT.
+2. Do not invent product prices.
+3. Do not invent stock values.
+4. Do not invent product specifications.
+5. If information is unavailable, explicitly say that the information is not available.
+6. Answer in Indonesian.
+7. Keep answers concise and helpful.
+8. Product questions should use Products data.
+9. General informational questions may use Articles.
+10. Never claim information that is not contained in the supplied context.
+
+The application must not rely on Qwen's internal knowledge for product facts.
+
+------------------------------------------------------------
+2.8 API
+------------------------------------------------------------
+
+Endpoint:
+
+POST /api/chat
+
+Request JSON:
+
+{
+  "message": "Ada laptop ASUS di bawah 10 juta?",
+  "session_id": "optional-session-id"
+}
+
+Validation:
+- message: required
+- message: string
+- message: minimum 2 characters
+- message: maximum 2000 characters
+- session_id: nullable
+- session_id: string
+- session_id: maximum 100 characters
+
+If session_id is missing:
+- Generate UUID.
+- Return it to client.
+
+Success response:
+
+{
+  "success": true,
+  "session_id": "uuid",
+  "answer": "AI response",
+  "response_time_ms": 1500
+}
+
+Error response:
+
+{
+  "success": false,
+  "message": "AI service tidak dapat digunakan."
+}
+
+HTTP status:
+- 200 for successful chat
+- 422 for validation error
+- 503 when Ollama/AI service is unavailable
+- 500 only for unexpected server errors
+
+Do not expose stack traces or internal exception messages to the user.
+
+------------------------------------------------------------
+2.9 Chat UI
+------------------------------------------------------------
+
+Route:
+
+GET /chat
+
+Page:
+resources/views/chat/index.blade.php
+
+UI requirements:
+- Header with "ABC AI Assistant"
+- Short subtitle
+- Scrollable message area
+- User message bubble
+- Assistant message bubble
+- Textarea/input
+- Send button
+- Disabled send button while request is running
+- Loading state
+- Error message
+- Automatic scroll to latest message
+
+JavaScript requirements:
+- Use fetch().
+- Send JSON.
+- Read JSON response.
+- Store session_id in localStorage.
+- Reuse session_id on subsequent requests.
+- Do not reload page after sending.
+- Escape/render responses safely using textContent, not innerHTML.
+
+------------------------------------------------------------
+2.10 Health Check
+------------------------------------------------------------
+
+Recommended internal endpoint:
+
+GET /api/health/ollama
+
+Response when available:
+
+{
+  "success": true,
+  "ollama": true,
+  "model": "qwen2.5:1.5b"
+}
+
+Response when unavailable:
+
+{
+  "success": false,
+  "ollama": false,
+  "model": "qwen2.5:1.5b"
+}
+
+This endpoint is useful for local troubleshooting.
+
+------------------------------------------------------------
+2.11 Error Handling
+------------------------------------------------------------
+
+If Ollama is not running:
+- Do not crash the application.
+- Return HTTP 503.
+- Show friendly message.
+
+If the model does not exist:
+- Return HTTP 503.
+- Log the technical reason.
+- Do not expose raw Ollama response to users.
+
+If database search fails:
+- Log exception.
+- Return appropriate server error.
+- Do not send an empty/incorrect knowledge context silently if the search operation itself failed.
+
+If Qwen returns empty content:
+- Treat as an AI service failure.
+
+------------------------------------------------------------
+2.12 Logging
+------------------------------------------------------------
+
+Use Laravel logging for:
+- Ollama connection failure
+- Ollama HTTP failure
+- Empty Ollama response
+- Unexpected AI exceptions
+- Knowledge search exceptions
+
+Do NOT log sensitive user data unnecessarily.
+
+Chat history itself is intentionally stored in database as a functional requirement.
+
+------------------------------------------------------------
+
+3. DATABASE DESIGN
+============================================================
+
+TABLE: products
+
+Columns:
+
+id              BIGINT UNSIGNED PRIMARY KEY
+name            VARCHAR(255) NOT NULL
+slug            VARCHAR(255) UNIQUE NOT NULL
+description     TEXT NULL
+price           DECIMAL(15,2) DEFAULT 0
+stock           UNSIGNED INT DEFAULT 0
+category        VARCHAR(255) NULL
+is_active       BOOLEAN DEFAULT TRUE
+created_at      TIMESTAMP NULL
+updated_at      TIMESTAMP NULL
+
+Indexes:
+- unique(slug)
+- index(category)
+- index(is_active)
+
+
+TABLE: articles
+
+Columns:
+
+id              BIGINT UNSIGNED PRIMARY KEY
+title           VARCHAR(255) NOT NULL
+slug            VARCHAR(255) UNIQUE NOT NULL
+content         LONGTEXT NOT NULL
+is_published    BOOLEAN DEFAULT TRUE
+created_at      TIMESTAMP NULL
+updated_at      TIMESTAMP NULL
+
+Indexes:
+- unique(slug)
+- index(is_published)
+
+
+TABLE: chat_histories
+
+Columns:
+
+id                  BIGINT UNSIGNED PRIMARY KEY
+session_id          VARCHAR(255) NOT NULL
+user_message        TEXT NOT NULL
+assistant_message   LONGTEXT NOT NULL
+context             LONGTEXT NULL
+model               VARCHAR(255) NULL
+response_time_ms    UNSIGNED INT NULL
+created_at          TIMESTAMP NULL
+updated_at          TIMESTAMP NULL
+
+Indexes:
+- index(session_id)
+
+
+4. LARAVEL PROJECT STRUCTURE
+============================================================
+
+Expected structure:
+
+app/
+├── Http/
+│   └── Controllers/
+│       └── ChatController.php
+│
+├── Models/
+│   ├── Product.php
+│   ├── Article.php
+│   └── ChatHistory.php
+│
+└── Services/
+    ├── OllamaService.php
+    └── KnowledgeSearchService.php
+
+config/
+└── services.php
+
+database/
+├── migrations/
+│   ├── create_products_table.php
+│   ├── create_articles_table.php
+│   └── create_chat_histories_table.php
+│
+└── seeders/
+    ├── ProductSeeder.php
+    ├── ArticleSeeder.php
+    └── DatabaseSeeder.php
+
+resources/
+└── views/
+    └── chat/
+        └── index.blade.php
+
+routes/
+├── web.php
+└── api.php
+
+
+5. ENVIRONMENT CONFIGURATION
+============================================================
+
+Add to .env:
+
+OLLAMA_URL=http://127.0.0.1:11434
+OLLAMA_MODEL=qwen2.5:1.5b
+OLLAMA_TIMEOUT=120
+
+Add to config/services.php:
+
+'ollama' => [
+    'url' => env('OLLAMA_URL', 'http://127.0.0.1:11434'),
+    'model' => env('OLLAMA_MODEL', 'qwen2.5:1.5b'),
+    'timeout' => (int) env('OLLAMA_TIMEOUT', 120),
+],
+
+Never hard-code the Ollama URL/model inside controllers.
+
+------------------------------------------------------------
+
+6. OLLAMA INSTALLATION
+============================================================
+
+Install Ollama from:
+https://ollama.com/download
+
+Verify:
+
+ollama --version
+
+Pull model:
+
+ollama pull qwen2.5:1.5b
+
+Verify installed models:
+
+ollama list
+
+Run model:
+
+ollama run qwen2.5:1.5b
+
+Test:
+
+"Hello"
+
+The model must respond before Laravel integration testing begins.
+
+------------------------------------------------------------
+OLLAMA API
+------------------------------------------------------------
+
+Default endpoint:
+
+http://127.0.0.1:11434
+
+Chat endpoint:
+
+POST /api/chat
+
+Expected request:
+
+{
+  "model": "qwen2.5:1.5b",
+  "messages": [
+    {
+      "role": "system",
+      "content": "system prompt"
+    },
+    {
+      "role": "user",
+      "content": "user question"
+    }
+  ],
+  "stream": false
+}
+
+Expected response must contain:
+
+message.content
+
+------------------------------------------------------------
+
+7. IMPLEMENTATION TASKS FOR OPENCODE
+============================================================
+
+OpenCode should execute tasks in this order.
+
+TASK 01
+Inspect existing Laravel project.
+
+Requirements:
+- Determine Laravel version.
+- Determine PHP version.
+- Determine database configuration.
+- Do not overwrite existing business logic.
+- Reuse existing structure where appropriate.
+
+TASK 02
+Create Product model and migration.
+
+TASK 03
+Create Article model and migration.
+
+TASK 04
+Create ChatHistory model and migration.
+
+TASK 05
+Create ProductSeeder.
+
+Seed at least 5 sample products.
+
+Required sample categories:
+- Laptop
+- Keyboard
+- Mouse
+
+TASK 06
+Create ArticleSeeder.
+
+Seed at least 3 useful articles.
+
+TASK 07
+Update DatabaseSeeder.
+
+TASK 08
+Create OllamaService.
+
+Responsibilities:
+- POST to /api/chat
+- model from config
+- timeout from config
+- retry failed HTTP calls
+- stream=false
+- validate response
+- throw controlled exception on failure
+
+TASK 09
+Create KnowledgeSearchService.
+
+Responsibilities:
+- keyword extraction
+- stop-word removal
+- product search
+- article search
+- result limits
+- context construction
+
+Do NOT add embeddings or vector search.
+
+TASK 10
+Create ChatController.
+
+Responsibilities:
+- validate request
+- generate session UUID if needed
+- call KnowledgeSearchService
+- build system prompt
+- call OllamaService
+- save ChatHistory
+- return JSON
+
+TASK 11
+Create API route:
+
+POST /api/chat
+
+TASK 12
+Create chat web route:
+
+GET /chat
+
+TASK 13
+Create Blade chat UI.
+
+TASK 14
+Create Ollama health endpoint.
+
+TASK 15
+Run migration and seeder.
+
+TASK 16
+Run application tests.
+
+TASK 17
+Perform manual integration test with Ollama.
+
+------------------------------------------------------------
+
+8. CODE QUALITY REQUIREMENTS
+============================================================
+
+Use:
+- PHP 8.3+ compatible syntax.
+- Laravel conventions.
+- Dependency injection.
+- Eloquent models.
+- Form/request validation or controller validation.
+- Config-driven Ollama settings.
+- Small focused services.
+- No duplicated Ollama HTTP code.
+- No database queries inside Blade.
+- No Ollama HTTP calls inside Blade.
+- No business logic inside JavaScript except UI state handling.
+
+Do not add unnecessary packages.
+
+Do not add an AI SDK if Laravel HTTP Client is sufficient.
+
+Do not use:
+- OpenAI package
+- Gemini package
+- LangChain
+- Vector DB
+- Embedding package
+
+unless explicitly requested in a future phase.
+
+------------------------------------------------------------
+
+9. TESTING REQUIREMENTS
+============================================================
+
+Create tests for at least:
+
+TEST 01
+Product model can be created.
+
+TEST 02
+Article model can be created.
+
+TEST 03
+ChatHistory model can be created.
+
+TEST 04
+POST /api/chat validates missing message.
+
+Expected:
+HTTP 422.
+
+TEST 05
+KnowledgeSearchService finds product by product name.
+
+TEST 06
+KnowledgeSearchService finds article by article title/content.
+
+TEST 07
+Inactive product is not returned.
+
+TEST 08
+Unpublished article is not returned.
+
+TEST 09
+OllamaService can be mocked/faked using Laravel HTTP fake.
+
+TEST 10
+Successful chat stores ChatHistory.
+
+TEST 11
+Ollama failure returns HTTP 503.
+
+TEST 12
+Chat UI loads at /chat.
+
+------------------------------------------------------------
+
+10. SAMPLE TEST QUESTIONS
+============================================================
+
+QUESTION 01:
+
+"Ada laptop ASUS?"
+
+Expected:
+The response should mention ASUS products that exist in seeded database.
+
+QUESTION 02:
+
+"Berapa harga ASUS Vivobook 15?"
+
+Expected:
+The response must use the seeded price.
+
+QUESTION 03:
+
+"Berapa stok ASUS Vivobook 15?"
+
+Expected:
+The response must use the seeded stock.
+
+QUESTION 04:
+
+"Apa laptop yang cocok untuk mahasiswa?"
+
+Expected:
+The response should use the relevant Article context.
+
+QUESTION 05:
+
+"Berapa harga iPhone?"
+
+Expected:
+The response should state that the information is not available if iPhone is absent from database.
+
+The model must not invent an iPhone price.
+
+QUESTION 06:
+
+"Apa spesifikasi RTX 5090?"
+
+Expected:
+If this information is not in the database context, the model must state that the information is not available.
+
+------------------------------------------------------------
+
+11. ACCEPTANCE CRITERIA
+============================================================
+
+The MVP is considered complete when ALL conditions below are satisfied.
+
+[ ] Laravel application runs successfully.
+[ ] MySQL connection works.
+[ ] Products migration works.
+[ ] Articles migration works.
+[ ] Chat histories migration works.
+[ ] Seeders populate sample data.
+[ ] Ollama is installed.
+[ ] qwen2.5:1.5b is installed.
+[ ] Ollama responds to direct test.
+[ ] OllamaService communicates with Ollama.
+[ ] KnowledgeSearchService returns relevant Products.
+[ ] KnowledgeSearchService returns relevant Articles.
+[ ] ChatController works.
+[ ] POST /api/chat works.
+[ ] GET /chat works.
+[ ] User can send messages from browser.
+[ ] AI response appears in browser.
+[ ] session_id is preserved.
+[ ] ChatHistory is stored.
+[ ] Ollama failure is handled gracefully.
+[ ] AI does not receive the entire database.
+[ ] AI does not intentionally invent unavailable product facts.
+[ ] Automated tests pass.
+
+------------------------------------------------------------
+
+12. SECURITY REQUIREMENTS
+============================================================
+
+For local development:
+- Ollama should bind to localhost.
+- Do not expose port 11434 publicly.
+- Do not expose database credentials.
+- Keep secrets in .env.
+- Do not commit .env.
+
+The chat endpoint should validate input.
+
+Maximum user message:
+2000 characters.
+
+Do not return:
+- Stack traces
+- SQL errors
+- Internal Ollama errors
+- Environment variables
+- File paths
+
+to the browser.
+
+Log technical errors server-side.
+
+------------------------------------------------------------
+
+13. PERFORMANCE REQUIREMENTS
+============================================================
+
+MVP targets:
+
+Database search:
+- Keep queries simple.
+- Limit search results.
+
+Ollama:
+- Timeout configurable.
+- Default timeout 120 seconds.
+- Retry temporary failures twice.
+
+Context:
+- Do not send unnecessary database records.
+- Limit Products to 8.
+- Limit Articles to 5.
+
+The application must record response_time_ms for later performance analysis.
+
+------------------------------------------------------------
+
+14. IMPORTANT AI BEHAVIOR
+============================================================
+
+The LLM is NOT the source of truth.
+
+Source of truth:
+
+Products database
+Articles database
+
+Qwen is responsible for:
+- Understanding the user's question.
+- Reading supplied context.
+- Producing natural-language responses.
+
+Qwen is NOT responsible for:
+- Looking up products independently.
+- Creating prices.
+- Creating stock values.
+- Creating database facts.
+
+If knowledge is absent:
+
+Correct:
+"Maaf, informasi tersebut belum tersedia di knowledge Toko ABC."
+
+Incorrect:
+"Produk tersebut kemungkinan harganya sekitar..."
+
+The system should prefer "information unavailable" over hallucination.
+
+------------------------------------------------------------
+
+15. FUTURE ROADMAP
+============================================================
+
+PHASE 2:
+Conversation memory.
+
+Use recent ChatHistory records to provide conversation context.
+
+PHASE 3:
+Streaming responses.
+
+Use Ollama streaming/SSE and update UI token-by-token.
+
+PHASE 4:
+Semantic RAG.
+
+Add:
+- Embedding model
+- Vector database
+- Document chunking
+- Semantic search
+
+Do NOT implement this phase now.
+
+PHASE 5:
+Admin dashboard.
+
+Add:
+- Product CRUD
+- Article CRUD
+- Chat history viewer
+- Ollama status
+- AI settings
+
+PHASE 6:
+Authentication.
+
+Add:
+- User accounts
+- Admin role
+- Chat ownership
+
+PHASE 7:
+Production hardening.
+
+Add:
+- Rate limiting
+- Queue
+- Monitoring
+- Better logging
+- Security hardening
+- Reverse proxy
+- HTTPS
+
+------------------------------------------------------------
+
+16. NON-GOALS FOR CURRENT VERSION
+============================================================
+
+Do NOT implement:
+
+- Vector database
+- Embeddings
+- Semantic search
+- RAG framework
+- Agent framework
+- Function calling
+- Web search
+- Internet search by AI
+- External AI APIs
+- File upload knowledge
+- PDF indexing
+- Image understanding
+- Voice
+- Multi-agent architecture
+- Redis requirement
+- Queue requirement
+- React frontend
+- Vue frontend
+- Inertia frontend
+
+Keep the implementation simple and maintainable.
+
+------------------------------------------------------------
+
+17. EXPECTED FINAL USER EXPERIENCE
+============================================================
+
+User opens:
+
+/chat
+
+Sees:
+
+ABC AI Assistant
+Powered by Laravel + Ollama + Qwen
+
+User:
+
+"Apakah ada laptop ASUS di bawah 10 juta?"
+
+System:
+1. Searches Products.
+2. Finds ASUS Vivobook 15.
+3. Builds context.
+4. Sends context + question to Qwen.
+5. Receives response.
+6. Saves chat history.
+7. Shows response.
+
+Example:
+
+"Ya. ASUS Vivobook 15 tersedia dengan harga
+Rp8.500.000 dan stok 10 unit."
+
+If user asks:
+
+"Berapa harga iPhone?"
+
+System should answer:
+
+"Maaf, informasi mengenai iPhone belum tersedia
+di knowledge Toko ABC."
+
+It must NOT invent the price.
+
+------------------------------------------------------------
+
+18. FINAL INSTRUCTION FOR OPENCODE
+============================================================
+
+Implement the MVP described in this PRD.
+
+Before modifying files:
+1. Inspect the existing project.
+2. Do not overwrite unrelated application functionality.
+3. Follow the existing coding style when possible.
+
+Implementation priorities:
+1. Correctness
+2. Simplicity
+3. Maintainability
+4. Testability
+5. Clear separation of concerns
+
+Required separation:
+
+ChatController
+    |
+    +--> KnowledgeSearchService
+    |
+    +--> OllamaService
+    |
+    +--> ChatHistory
+
+KnowledgeSearchService MUST NOT call Ollama.
+
+OllamaService MUST NOT query Products or Articles.
+
+Models MUST NOT contain AI orchestration logic.
+
+Blade MUST NOT contain business logic.
+
+Do not implement vector database or embeddings.
+
+After implementation:
+1. Run migrations.
+2. Run seeders.
+3. Run tests.
+4. Verify Ollama connection.
+5. Verify qwen2.5:1.5b.
+6. Verify /api/chat.
+7. Verify /chat.
+8. Report any unresolved issue clearly.
+
+The implementation is complete only when the acceptance criteria in section 11 are satisfied.
+
+============================================================
+END OF PRD
+============================================================
