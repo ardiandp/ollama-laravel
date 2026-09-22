@@ -13,6 +13,7 @@ Dibangun dengan **Laravel 13 + MySQL + Ollama + Qwen2.5:1.5b**. Retrieval penget
 - Riwayat chat tersimpan di database (`chat_histories`)
 - `session_id` disimpan di `localStorage` dan dipakai ulang
 - Health check Ollama: `GET /api/health/ollama`
+- Panel admin `/admin`: CRUD Produk, CRUD Artikel, viewer riwayat chat, dashboard status Ollama, dengan login sederhana (session)
 - Penanganan error aman: 422 (validasi), 503 (AI service tidak tersedia), 500 (error server)
 
 ## Teknologi & Versi
@@ -103,6 +104,40 @@ php artisan serve
 
 Buka http://127.0.0.1:8000/chat di browser.
 
+## Panel Admin
+
+Akses panel admin untuk mengelola data yang dipakai oleh AI.
+
+### Login
+
+Buka http://127.0.0.1:8000/admin/login
+
+Kredensial default (user yang dibuat oleh `DatabaseSeeder`):
+
+- Email: `test@example.com`
+- Password: `password`
+
+Buat/isi user login lewat seeder atau tabel `users` (password di-hash otomatis oleh cast `hashed` pada model `User`).
+
+### Halaman
+
+| Halaman | URL |
+|---|---|
+| Dashboard (statistik + status Ollama) | `/admin` |
+| Index Produk | `/admin/products` |
+| Tambah Produk | `/admin/products/create` |
+| Edit Produk | `/admin/products/{id}/edit` |
+| Index Artikel | `/admin/articles` |
+| Tambah Artikel | `/admin/articles/create` |
+| Edit Artikel | `/admin/articles/{id}/edit` |
+| Riwayat Chat | `/admin/chat-histories` |
+| Detail Riwayat Chat | `/admin/chat-histories/{session_id}` |
+
+Fitur admin:
+
+- **Produk** dan **Artikel**: tambah, lihat, ubah, hapus, pencarian, `slug` dibuat otomatis dan dijamin unik, status aktif/published via checkbox. Gunakan middleware `auth` — semua halaman di bawah `/admin` mengharuskan login.
+- **Riwayat Chat**: daftar sesi (session_id, pesan terakhir, jumlah pesan, waktu), lihat detail lengkap (pesan user/assistant, konteks yang dikirim ke AI, model, response time), dan hapus per sesi.
+
 ## API
 
 ### `POST /api/chat`
@@ -155,7 +190,7 @@ Skema database untuk test memakai SQLite in-memory (diatur di `phpunit.xml`).
 > Gunakan PHP dengan `pdo_sqlite`. Contoh Laragon:
 > `C:\laragon\bin\php\8.3.28\php.exe artisan test`
 
-Coverage test (12+ sesuai PRD):
+Coverage test (39 test):
 - Model Product, Article, ChatHistory bisa dibuat
 - `POST /api/chat` menolak message kosong / terlalu pendek (422)
 - OllamaService bisa di-fake dengan `Http::fake`
@@ -163,13 +198,23 @@ Coverage test (12+ sesuai PRD):
 - Chat sukses menyimpan ChatHistory
 - Gagal koneksi Ollama → HTTP 503
 - Halaman `/chat` tampil
+- Auth admin: redirect saat belum login, login sukses/gagal, logout
+- CRUD produk & artikel (list, create, update, delete, validasi, slug unik)
+- Riwayat chat: index, detail, delete, 404
 
 ## Struktur Project
 
 ```
 app/
 ├── Http/Controllers/
-│   └── ChatController.php
+│   ├── ChatController.php
+│   └── Admin/
+│       ├── AuthController.php
+│       ├── DashboardController.php
+│       ├── ProductController.php
+│       ├── ArticleController.php
+│       └── ChatHistoryController.php
+├── Http/Requests/Admin/       # Store/Update Product & Article
 ├── Models/
 │   ├── Product.php
 │   ├── Article.php
@@ -180,18 +225,20 @@ app/
 └── Exceptions/
     └── OllamaUnavailableException.php
 
-config/services.php          # konfigurasi ollama (baca dari .env)
-database/migrations/         # tabel products, articles, chat_histories
-database/seeders/            # ProductSeeder, ArticleSeeder, DatabaseSeeder
-resources/views/chat/        # index.blade.php (UI chat)
-routes/api.php               # POST /api/chat, GET /api/health/ollama
-routes/web.php               # GET /chat
+config/services.php            # konfigurasi ollama (baca dari .env)
+database/migrations/           # tabel products, articles, chat_histories
+database/seeders/              # ProductSeeder, ArticleSeeder, DatabaseSeeder
+resources/views/chat/          # index.blade.php (UI chat)
+resources/views/admin/         # login, layout, dashboard, products/, articles/, chat-histories/
+routes/api.php                 # POST /api/chat, GET /api/health/ollama
+routes/web.php                 # GET /chat + rute admin (login, dashboard, CRUD, riwayat)
 ```
 
 Pemisahan tanggung jawab:
-- `ChatController` → orkestrasi
+- `ChatController` → orkestrasi chat
 - `KnowledgeSearchService` → pencarian database (tidak memanggil Ollama)
 - `OllamaService` → komunikasi HTTP ke Ollama (tidak query database)
+- `App\Http\Controllers\Admin\*` → manajemen data & riwayat (dilindungi `middleware('auth')`)
 
 ## Code Style
 
@@ -208,8 +255,8 @@ php vendor/bin/pint
 - **Fase 2:** Conversation memory (dari `chat_histories`)
 - **Fase 3:** Streaming response (SSE)
 - **Fase 4:** Semantic RAG (embeddings + vector database)
-- **Fase 5:** Admin dashboard (CRUD produk/artikel, viewer riwayat)
-- **Fase 6:** Authentication & admin role
+- ~~**Fase 5:** Admin dashboard (CRUD produk/artikel, viewer riwayat)~~ — sudah diimplementasikan
+- **Fase 6:** Authentication & admin role (mis. role-based access / multi-user admin)
 - **Fase 7:** Production hardening (rate limiting, queue, monitoring)
 
 ## Catatan Keamanan
