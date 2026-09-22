@@ -56,6 +56,6 @@
             </tbody>
         </table>
 
-        @include('admin._pagination', ['paginator' => $articles])
+        @include('partials.pagination', ['paginator' => $articles])
     </div>
 @endsection

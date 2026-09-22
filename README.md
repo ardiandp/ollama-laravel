@@ -6,7 +6,8 @@ Dibangun dengan **Laravel 13 + MySQL + Ollama + Qwen2.5:1.5b**. Retrieval penget
 
 ## Fitur
 
-- Chat UI di halaman `/chat` (Blade + vanilla JavaScript + Fetch API)
+- Chat UI di halaman `/chat` dan **widget chat** di pojok kanan bawah halaman depan `/` (Blade + vanilla JavaScript + Fetch API)
+- Halaman depan `/`: menampilkan produk & artikel terbaru, lengkap dengan halaman `/produk` dan `/artikel` (pagination)
 - Endpoint API `POST /api/chat` dengan validasi input
 - Pencarian pengetahuan otomatis (Products & Articles) sebelum dipanggil ke LLM
 - Sistem prompt yang melarang model mengarang harga/stok/spesifikasi produk
@@ -102,7 +103,21 @@ Nilai Ollama juga bisa diubah di `config/services.php` (bagian `ollama`). Jangan
 php artisan serve
 ```
 
-Buka http://127.0.0.1:8000/chat di browser.
+Buka http://127.0.0.1:8000/ di browser.
+
+## Halaman Depan
+
+`/` adalah halaman landing Toko ABC:
+
+- **Produk Unggulan** (maks 8 produk aktif terbaru) dan **Artikel Terbaru** (maks 3 artikel) sebagai card
+- Tombol **Lihat Semua** menuju halaman lengkap:
+  - `/produk` — daftar semua produk aktif (12 per halaman)
+  - `/artikel` — daftar semua artikel published (12 per halaman)
+- **Widget chat** di pojok kanan bawah (partial `resources/views/chat/_widget.blade.php`):
+  - Tombol **Chat** untuk buka/tutup panel (show/hide)
+  - Saat dibuka, munculkan sapaan *"Halo! Selamat datang di Toko ABC. Ada yang bisa kami bantu?"*
+  - Pengunjung bisa langsung bertanya ke AI memakai endpoint `/api/chat` yang sama dengan halaman `/chat` (riwayat tetep tersimpan di `chat_histories`)
+- Halaman `/chat` (full-screen) tetap tersedia untuk mode layar penuh
 
 ## Panel Admin
 
@@ -190,7 +205,7 @@ Skema database untuk test memakai SQLite in-memory (diatur di `phpunit.xml`).
 > Gunakan PHP dengan `pdo_sqlite`. Contoh Laragon:
 > `C:\laragon\bin\php\8.3.28\php.exe artisan test`
 
-Coverage test (39 test):
+Coverage test (43 test):
 - Model Product, Article, ChatHistory bisa dibuat
 - `POST /api/chat` menolak message kosong / terlalu pendek (422)
 - OllamaService bisa di-fake dengan `Http::fake`
@@ -198,6 +213,7 @@ Coverage test (39 test):
 - Chat sukses menyimpan ChatHistory
 - Gagal koneksi Ollama → HTTP 503
 - Halaman `/chat` tampil
+- Halaman depan: `/` menampilkan produk/artikel aktif-published + sapaan widget chat, empty state, `/produk`, `/artikel`
 - Auth admin: redirect saat belum login, login sukses/gagal, logout
 - CRUD produk & artikel (list, create, update, delete, validasi, slug unik)
 - Riwayat chat: index, detail, delete, 404
@@ -208,6 +224,7 @@ Coverage test (39 test):
 app/
 ├── Http/Controllers/
 │   ├── ChatController.php
+│   ├── HomeController.php          # halaman depan /, /produk, /artikel
 │   └── Admin/
 │       ├── AuthController.php
 │       ├── DashboardController.php
@@ -228,10 +245,12 @@ app/
 config/services.php            # konfigurasi ollama (baca dari .env)
 database/migrations/           # tabel products, articles, chat_histories
 database/seeders/              # ProductSeeder, ArticleSeeder, DatabaseSeeder
-resources/views/chat/          # index.blade.php (UI chat)
+resources/views/chat/          # index.blade.php (UI full-screen) + _widget.blade.php (widget pojok kanan bawah)
+resources/views/home/          # index.blade.php (landing), products.blade.php, articles.blade.php, _styles.blade.php
+resources/views/partials/      # pagination.blade.php (dipakai admin & halaman publik)
 resources/views/admin/         # login, layout, dashboard, products/, articles/, chat-histories/
 routes/api.php                 # POST /api/chat, GET /api/health/ollama
-routes/web.php                 # GET /chat + rute admin (login, dashboard, CRUD, riwayat)
+routes/web.php                 # GET /, /produk, /artikel, /chat + rute admin (login, dashboard, CRUD, riwayat)
 ```
 
 Pemisahan tanggung jawab:

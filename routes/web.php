@@ -5,11 +5,12 @@ use App\Http\Controllers\Admin\AuthController as AdminAuthController;
 use App\Http\Controllers\Admin\ChatHistoryController as AdminChatHistoryController;
 use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
 use App\Http\Controllers\Admin\ProductController as AdminProductController;
+use App\Http\Controllers\HomeController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return view('welcome');
-});
+Route::get('/', [HomeController::class, 'index'])->name('home');
+Route::get('/produk', [HomeController::class, 'products'])->name('home.products');
+Route::get('/artikel', [HomeController::class, 'articles'])->name('home.articles');
 
 Route::view('/chat', 'chat.index');
 
