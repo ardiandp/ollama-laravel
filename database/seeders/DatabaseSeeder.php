@@ -23,6 +23,8 @@ class DatabaseSeeder extends Seeder
         $this->call([
             ProductSeeder::class,
             ArticleSeeder::class,
+            MySQLSeeder::class,
+            MongoDBSeeder::class,
         ]);
     }
 }
