@@ -182,6 +182,7 @@
                 <a href="{{ route('admin.articles.index') }}" class="{{ request()->routeIs('admin.articles.*') ? 'active' : '' }}">Artikel</a>
                 <a href="{{ route('admin.chat-histories.index') }}" class="{{ request()->routeIs('admin.chat-histories.*') ? 'active' : '' }}">Riwayat Chat</a>
                 <a href="{{ route('benchmark') }}" class="{{ request()->routeIs('benchmark') ? 'active' : '' }}">Benchmark DB</a>
+                <a href="{{ route('benchmark.table') }}" class="{{ request()->routeIs('benchmark.table') ? 'active' : '' }}">Tabel Banding DB</a>
             </nav>
         </aside>
         <div class="content">

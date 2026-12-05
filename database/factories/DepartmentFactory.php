@@ -25,7 +25,7 @@ class DepartmentFactory extends Factory
     public function definition(): array
     {
         return [
-            'department_code' => fake()->unique()->bothify('DEPT###'),
+            'department_code' => fake()->unique()->bothify('DEPT'.fake()->numberBetween(100000, 999999)),
             'department_name' => fake()->unique()->company(),
             'description' => fake()->sentence(),
         ];

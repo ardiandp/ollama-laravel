@@ -57,7 +57,7 @@
             <p class="text-xs text-gray-500 mt-3">Setiap query dijalankan berulang kali sesuai iterasi, lalu dihitung rata-rata, minimum, dan maksimum waktu eksekusi.</p>
         </div>
 
-        @if ($request->has('run'))
+        @if (request()->has('run'))
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
                 <div class="lg:col-span-6">
                     <div class="bg-white rounded-xl shadow border border-gray-200 overflow-hidden">

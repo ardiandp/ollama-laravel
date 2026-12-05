@@ -26,7 +26,7 @@ class EmployeeFactory extends Factory
     public function definition(): array
     {
         return [
-            'employee_code' => fake()->unique()->bothify('EMP####'),
+            'employee_code' => fake()->unique()->bothify('EMP'.fake()->numberBetween(100000, 999999)),
             'department_id' => Department::inRandomOrder()->first()->id ?? Department::factory()->create()->id,
             'name' => fake()->name(),
             'email' => fake()->unique()->safeEmail(),

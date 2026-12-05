@@ -64,6 +64,11 @@ class MongoDBGeneratorService
         $devices = ['Desktop', 'Mobile', 'Tablet'];
         $locations = ['Jakarta', 'Bandung', 'Surabaya', 'Yogyakarta', 'Medan'];
 
+        // Fallback synthetic codes if no employee codes provided
+        if (empty($employeeCodes)) {
+            $employeeCodes = ['EMP0001'];
+        }
+
         $documents = [];
         $batchSize = 1000;
 
@@ -108,6 +113,11 @@ class MongoDBGeneratorService
     {
         $types = ['attendance', 'system', 'reminder', 'alert', 'promotion'];
         $sources = ['system', 'email', 'sms', 'push'];
+
+        // Fallback synthetic codes if no employee codes provided
+        if (empty($employeeCodes)) {
+            $employeeCodes = ['EMP0001'];
+        }
 
         $documents = [];
         $batchSize = 1000;

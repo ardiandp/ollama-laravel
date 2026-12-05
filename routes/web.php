@@ -36,3 +36,4 @@ Route::prefix('admin')->name('admin.')->middleware('auth')->group(function () {
 });
 
 Route::get('/benchmark', [BenchmarkController::class, 'index'])->name('benchmark');
+Route::get('/benchmark-table', [BenchmarkController::class, 'tableBenchmark'])->name('benchmark.table');
